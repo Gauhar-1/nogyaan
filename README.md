@@ -12,7 +12,7 @@
 </div>
 
 ### 📺 Watch the 60-Second Workflow
-[![nogyaan workflow](/assets/thumbnail.png)](https://youtu.be/CmYrs3Y-bJE)
+[![nogyaan workflow](/assets/thumbnail.png)](https://youtu.be/bKOo3xw61Eg?si=90SjbKRy9rrvyRmH)
 ---
 
 ## See the Difference in 5 Seconds
