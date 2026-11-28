@@ -116,20 +116,6 @@ On-Camera Lip-Sync: NONE | Post-Prod VO (Premiere): "Built from your feedback." 
 
 ---
 
-### Build the Claude Desktop release bundle
-
-Use a fresh checkout for packaging. Install the dependencies with `npm ci`,
-build with `npm run build`, then remove development dependencies with
-`npm prune --omit=dev`. With the MCPB CLI available, run
-`mcpb pack . nogyaan-release.mcpb`. The bundle ignore file excludes local
-sessions, client settings, and older bundles.
-
-Before publishing, install the resulting file in Claude Desktop and verify that
-it opens both a newly created project and an existing session. In Codex, register
-the stdio server separately and repeat the workflow. With both clients running,
-use the session link each client returns.
-
-
 ## How `nogyaan` Works (4 Keystrokes, Zero Prompt Engineering)
 
 1. **Pick a Story Cartridge (`/` in Claude's input box):**
