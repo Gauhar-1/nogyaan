@@ -203,7 +203,7 @@
     <div class="flex items-center gap-3">
       <!-- Feature 1: Native JSON-to-PDF Export Button -->
       <button onclick="window.exportNativeBlueprintPdf && window.exportNativeBlueprintPdf()" class="header-action-btn">
-        EXPORT BLUEPRINT TO PDF
+        EXPORT NOGYAAN PDF
       </button>
       <span class="header-badge">READ-ONLY LIVE VIEWER</span>
     </div>
@@ -233,16 +233,17 @@
         return;
       }
 
+      const params = new URLSearchParams(window.location.search);
+      const exportSession = params.get('session') || params.get('session_id') || params.get('sessionId') || s.sessionId || s.project_id;
+      const exportUrl = '/api/v2/export-pdf' + (exportSession ? ('?session=' + encodeURIComponent(exportSession)) : '');
       const jsPdfClass = window.jspdf && (window.jspdf.jsPDF || window.jspdf);
       if (!jsPdfClass) {
-        showToast('DOWNLOADING BLUEPRINT PDF...');
-        const exportSession = s.project_id || s.sessionId || '';
-        const exportUrl = '/api/v2/export-pdf' + (exportSession ? ('?session=' + encodeURIComponent(exportSession)) : '');
+        showToast('DOWNLOADING NOGYAAN PDF...');
         window.location.href = exportUrl;
         return;
       }
 
-      showToast('GENERATING BLUEPRINT PDF...');
+      showToast('GENERATING NOGYAAN PDF...');
       try {
         const doc = new jsPdfClass({
           orientation: 'portrait',
@@ -259,7 +260,7 @@
         const marginBottom = 45;
         const maxContentY = pageHeight - marginBottom;
 
-        const projectId = s.project_id || 'NOGYAAN PRODUCTION BLUEPRINT';
+        const projectId = s.project_id || 'NOGYAAN PRODUCTION';
         const medium = s.global_medium || 'Live-Action Cinematic';
         const premise = s.core_premise || 'No core premise recorded.';
         const notes = s.global_director_notes || '';
@@ -304,7 +305,7 @@
         doc.setFont('courier', 'bold');
         doc.setFontSize(8);
         doc.setTextColor(110, 110, 110);
-        doc.text('NOGYAAN STUDIO // PRODUCTION SPECIFICATION BLUEPRINT', marginLeft, currentY);
+        doc.text('NOGYAAN STUDIO // PRODUCTION', marginLeft, currentY);
         const projRight = 'PROJECT: ' + projectId.toUpperCase();
         doc.text(projRight, pageWidth - marginRight - doc.getTextWidth(projRight), currentY);
         currentY += 8;
@@ -314,7 +315,7 @@
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(22);
         doc.setTextColor(0, 0, 0);
-        doc.text("Director's Treatment & SOTA Blueprints", marginLeft, currentY);
+        doc.text("NoGyaan Director's Treatment", marginLeft, currentY);
         currentY += 16;
 
         doc.setFont('courier', 'normal');
@@ -550,7 +551,7 @@
             const lockedShot = pair[1].locked_shot || pair[1];
             if (!lockedShot) return;
 
-            const shotStyle = lockedShot.style || lockedShot.director_persona || (lockedShot.visual_intent ? 'SOTA Shot' : 'Auteur');
+            const shotStyle = lockedShot.style || lockedShot.director_persona || (lockedShot.visual_intent ? 'Video Shot' : 'Auteur');
             const shotIntent = lockedShot.visual_intent || lockedShot.txt || 'No visual intent specified.';
             const rawPayload = lockedShot.sota_payload || lockedShot.prmpt || lockedShot.ai_payload || '';
             const formattedPayload = '[' + medium + '] ' + rawPayload;
@@ -604,7 +605,7 @@
             doc.setFont('courier', 'bold');
             doc.setFontSize(7.5);
             doc.setTextColor(90, 90, 90);
-            doc.text('AI VIDEO DIFFUSION PAYLOAD (SOTA COMPILATION):', marginLeft + 8, currentY);
+            doc.text('VIDEO PROMPT', marginLeft + 8, currentY);
             currentY += 8;
 
             doc.setFillColor(246, 246, 246);
@@ -634,7 +635,7 @@
           doc.setFont('courier', 'normal');
           doc.setFontSize(7.5);
           doc.setTextColor(130, 130, 130);
-          doc.text("NOGYAAN STUDIO // DIRECTOR'S BLUEPRINT · PRODUCTION CONFIDENTIAL", marginLeft, footerY);
+          doc.text("NOGYAAN STUDIO // DIRECTOR'S TREATMENT · PRODUCTION CONFIDENTIAL", marginLeft, footerY);
 
           const pageStr = 'PAGE ' + p + ' OF ' + totalPages;
           const pageStrWidth = doc.getTextWidth(pageStr);
@@ -643,13 +644,13 @@
           doc.text(pageStr, pageWidth - marginRight - pageStrWidth, footerY);
         }
 
-        const outName = (projectId ? projectId.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'nogyaan') + '-treatment-blueprint.pdf';
+        const outName = 'nogyaan-' + projectId.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-treatment.pdf';
         doc.save(outName);
-        showToast('BLUEPRINT PDF DOWNLOADED (NATIVE TEXT)');
+        showToast('NOGYAAN PDF DOWNLOADED (NATIVE TEXT)');
       } catch (err) {
         console.error('Client PDF generation failed, falling back to server export:', err);
-        showToast('DOWNLOADING BLUEPRINT PDF (SERVER)...');
-        window.location.href = '/api/v2/export-pdf';
+        showToast('DOWNLOADING NOGYAAN PDF (SERVER)...');
+        window.location.href = exportUrl;
       }
     }
     window.exportNativeBlueprintPdf = exportNativeBlueprintPdf;
@@ -668,6 +669,8 @@
         });
         const [state, setState] = React.useState(null);
         const [isConnected, setIsConnected] = React.useState(false);
+        const [sessionError, setSessionError] = React.useState('');
+        const sessionRequestRef = React.useRef(0);
         const [copiedShotId, setCopiedShotId] = React.useState(null);
         const [collapsedPayloads, setCollapsedPayloads] = React.useState({});
 
@@ -692,16 +695,20 @@
 
         // Fetch state for a specific session ID
         function loadSessionState(sessionId) {
+          var requestId = ++sessionRequestRef.current;
+          setSessionError('');
           var targetUrl = sessionId
             ? ('/api/v2/state?session=' + encodeURIComponent(sessionId))
             : '/api/v2/state';
           return fetch(targetUrl)
             .then(function(res) {
-              if (!res.ok) throw new Error('State fetch failed: ' + res.status);
-              return res.json();
+              return res.json().then(function(data) {
+                if (!res.ok) throw new Error(data.error || 'Could not load the session.');
+                return data;
+              });
             })
             .then(function(data) {
-              if (data) {
+              if (data && requestId === sessionRequestRef.current) {
                 if (sessionId && !data.sessionId) data.sessionId = sessionId;
                 setState(data);
                 window.__currentNogyaanState = data;
@@ -710,6 +717,10 @@
             })
             .catch(function(err) {
               console.warn('Failed to load session state:', err);
+              if (requestId === sessionRequestRef.current) {
+                setSessionError(err.message || 'Could not load the session.');
+                window.__currentNogyaanState = null;
+              }
             });
         }
 
@@ -844,6 +855,13 @@
             next[shotId] = !next[shotId];
             return next;
           });
+        }
+
+        if (sessionError) {
+          return e('div', { role: 'alert', className: 'p-6 text-white bg-black' }, [
+            e('p', { key: 'message' }, sessionError),
+            e('a', { key: 'sessions', href: '/', className: 'underline' }, 'Open Studio without this session link')
+          ]);
         }
 
         if (!state) {
@@ -1016,7 +1034,7 @@
                   key: 'btn-export-pdf',
                   onClick: function() { exportNativeBlueprintPdf(state); },
                   className: 'px-3 py-1.5 text-xs font-mono font-bold tracking-wider uppercase transition-colors border border-neutral-700 bg-neutral-900 hover:bg-white hover:text-black text-neutral-200 rounded cursor-pointer'
-                }, 'EXPORT BLUEPRINT TO PDF'),
+                }, 'EXPORT NOGYAAN PDF'),
                 e('span', { key: 'med', className: 'text-[10px] font-mono px-2.5 py-1 rounded bg-neutral-900 border border-neutral-800 text-neutral-300 uppercase' }, global_medium),
                 e('span', { key: 'cnt', className: 'text-[10px] font-mono px-2.5 py-1 rounded bg-neutral-900 border border-neutral-800 text-neutral-400 uppercase' }, scenes.length + ' SCENES IN SEQUENCE')
               ])
@@ -1141,7 +1159,7 @@
                               var shotObj = pair[1]?.locked_shot || pair[1];
                               if (!shotObj || (!shotObj.visual_intent && !shotObj.txt && !shotObj.sota_payload && !shotObj.prmpt)) return null;
                               var shotId = shotObj.id || shotObj.option_id || shotKey;
-                              var shotStyle = shotObj.style || shotObj.director_persona || (shotObj.visual_intent ? 'SOTA Shot' : 'Auteur');
+                              var shotStyle = shotObj.style || shotObj.director_persona || (shotObj.visual_intent ? 'Video Shot' : 'Auteur');
                               var shotTxt = shotObj.visual_intent || shotObj.txt || '';
                               var shotPrmpt = shotObj.sota_payload || shotObj.prmpt || shotObj.ai_payload || '';
                               var isCopied = copiedShotId === shotId;

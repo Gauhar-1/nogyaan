@@ -189,14 +189,14 @@ async function runCliTests() {
   console.log("  ✔ 'node dist/cli.js doctor' executed cleanly.");
 
   // Init --local command output check
-  const initLocalOutput = execSync("node dist/cli.js init --local --project", { encoding: "utf-8" });
+  const initLocalOutput = execSync("node dist/cli.js init --local --project-only", { encoding: "utf-8" });
   assert.ok(initLocalOutput.includes("Local Development mode (--local)"), "Must indicate --local mode");
   assert.ok(initLocalOutput.includes("Restart Claude Desktop / Cursor"), "Must include restart prompt");
   assert.ok(
     initLocalOutput.includes("Direct a video ad using nogyaan"),
     "Must include the exact quickstart prompt"
   );
-  console.log("  ✔ 'node dist/cli.js init --local --project' executed and output quickstart prompt.");
+  console.log("  ✔ 'node dist/cli.js init --local --project-only' executed and output quickstart prompt.");
 
   // Clean up sandbox
   fs.rmSync(sandboxDir, { recursive: true, force: true });

@@ -3,14 +3,19 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { StateManager } from '../dist/v2/state-manager.js';
-import { listAllSessions } from '../dist/index.js';
 import { registerMcpTools } from '../dist/mcp/tools.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const workspaceDir = path.resolve(__dirname, '..');
+const projectDir = path.resolve(__dirname, '..');
+const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nogyaan-routing-'));
+process.env.NOGYAAN_WORKSPACE = workspaceDir;
+process.env.NOGYAAN_STUDIO_PORT = '0';
+const { listAllSessions, studioReady } = await import('../dist/index.js');
+const origin = await studioReady;
 
 console.log('🧪 Starting Dynamic Session Routing Automated Verification Suite...\n');
 
@@ -64,7 +69,7 @@ console.log('\n🔹 [Test 2] Verifying Backend HTTP Routing for /api/sessions an
 // Helper to make local HTTP requests
 function makeRequest(path) {
   return new Promise((resolve, reject) => {
-    http.get(`http://localhost:4321${path}`, (res) => {
+    http.get(new URL(path, origin), (res) => {
       let data = '';
       res.on('data', chunk => { data += chunk; });
       res.on('end', () => {
@@ -101,6 +106,25 @@ assert.equal(stateRespB.statusCode, 200, 'GET /api/v2/state?session= must return
 const stateDataB = JSON.parse(stateRespB.body);
 assert.equal(stateDataB.project_id, sessionBId);
 assert.equal(stateDataB.assets?.product, 'Product Beta Max');
+
+const missingSessionId = `${sessionBId}-missing`;
+for (const endpoint of ['/api/v2/state', '/api/v2/events', '/api/v2/export-pdf']) {
+  const response = await makeRequest(`${endpoint}?session=${missingSessionId}`);
+  assert.equal(response.statusCode, 404, `${endpoint} must report a missing session`);
+  assert.equal(JSON.parse(response.body).error, 'Saved session not found.');
+}
+assert(!fs.existsSync(path.join(sessionsDir, `${missingSessionId}.json`)));
+
+const invalidSessionId = `${sessionBId}-invalid`;
+const invalidSessionPath = path.join(sessionsDir, `${invalidSessionId}.json`);
+fs.writeFileSync(invalidSessionPath, '{');
+try {
+  const response = await makeRequest(`/api/v2/state?session=${invalidSessionId}`);
+  assert.equal(response.statusCode, 500);
+  assert.equal(fs.readFileSync(invalidSessionPath, 'utf8'), '{');
+} finally {
+  fs.unlinkSync(invalidSessionPath);
+}
 console.log('  ✔ GET /api/v2/state?session= correctly resolves specific session via query param.');
 
 // Check GET /api/state without params (Defaults to most recently modified session)
@@ -151,7 +175,8 @@ registerMcpTools(
   wr,
   dp,
   rr,
-  al
+  al,
+  () => origin
 );
 
 // Initialize brief first
@@ -214,14 +239,14 @@ const rawBranchText = branchCall.content[0].text;
 const branchData = JSON.parse(rawBranchText.slice(rawBranchText.indexOf('{')));
 assert.equal(
   branchData.studio_url,
-  `http://localhost:4321/?session=${sessionAId}`,
+  `${origin}/?session=${sessionAId}`,
   'branch_scene must return dynamic studio_url with session_id'
 );
 console.log(`  ✔ branch_scene returns dynamic studio_url: ${branchData.studio_url}`);
 
 // 5. Verify Frontend UI source code for dynamic routing & sidebar switcher
 console.log('\n🔹 [Test 4] Verifying Frontend UI implementation (Monochrome brutalist & no icons)...');
-const htmlContent = fs.readFileSync(path.resolve(workspaceDir, 'src/ui/studio-app.html'), 'utf-8');
+const htmlContent = fs.readFileSync(path.resolve(projectDir, 'src/ui/studio-app.html'), 'utf-8');
 
 assert(htmlContent.includes("fetch('/api/sessions')"), 'Frontend must fetch /api/sessions');
 assert(htmlContent.includes("params.get('session')"), 'Frontend must read ?session= query parameter');

@@ -312,7 +312,7 @@ Output raw minified JSON only:
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'claude-3-5-sonnet-20241022',
+          model: process.env.NOGYAAN_ANTHROPIC_MODEL || 'claude-sonnet-4-6',
           max_tokens: 1536,
           system: ASSET_EXTRACTOR_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: userPrompt }]

@@ -5,7 +5,7 @@
 
   **AI wants to give you gyaan. Real directors just want the shot.**
 
-  An MCP server + Local Director's Workbench that stops Claude from hallucinating multi-scene video scripts. **Never burn API credits or Runway tokens on bad prompts again.** Steer stories with 1 keystroke (`1`, `2`, `3`), prune rejected ideas from context memory, lock your Cast & Set (`CHAR_01`), and compile single-take camera prompts for **Kling 3.0, Veo 3.1, Runway Gen-4.5, and Seedance**.
+  An MCP server and local Director's Workbench for planning multi-shot video ads. Steer stories with 1 keystroke (`1`, `2`, `3`), store selected story beats, lock your Cast & Set (`CHAR_01`), and compile single-take camera prompts for **Kling 3.0, Veo 3.1, Runway Gen-4.5, and Seedance**.
 
   [![MIT License](https://img.shields.io/badge/License-MIT-10B981.svg?style=flat-square)](LICENSE)
   [![MCP Compatible](https://img.shields.io/badge/MCP-Claude%20%7C%20Cursor-F3F4F6.svg?style=flat-square)](https://modelcontextprotocol.io)
@@ -32,17 +32,17 @@ On-Camera Lip-Sync: NONE | Post-Prod VO (Premiere): "Built from your feedback." 
 ```
 ---
 
-### 🖥️ Stop Reading Chat Logs. Start Reading Blueprints.
+### 🖥️ Review the Storyboard in Studio.
 <p align="center">
   <img src="https://res.cloudinary.com/dccklqtaw/image/upload/v1793965926/Screenshot_2026-11-06_170928.png" width="100%" alt="nogyaan studio" />
 </p>
 ---
 
-### 📥 The Final Deliverable: The Director's Blueprint
+### 📥 The Final Deliverable: NoGyaan Director's Treatment
 
 `nogyaan` doesn't just give you chat text. It generates a shareable, client-ready PDF mapping your entire cinematic vision, complete with Ingress/Egress spatial logic and SOTA video payloads. 
 
-[![Click to view the full PDF Blueprint](https://res.cloudinary.com/dccklqtaw/image/upload/v1793969980/Screenshot_2026-11-06_182734.png)](./docs/nogyaan-sample-treatment.pdf)
+[![Click to view the NoGyaan PDF](https://res.cloudinary.com/dccklqtaw/image/upload/v1793969980/Screenshot_2026-11-06_182734.png)](./docs/nogyaan-sample-treatment.pdf)
 
 
 
@@ -85,11 +85,40 @@ npx nogyaan init
 | `init --project` | `npx nogyaan init --project` | Injects into project-local `.cursor/mcp.json` and `.mcp.json`, and installs `.cursor/rules/nogyaan.mdc`. |
 | `init --local` | `node dist/cli.js init --local`<br>`npx nogyaan init --local` | Injects the local repository build into client configs for testing before npm publication. |
 | `doctor` | `node dist/cli.js doctor`<br>`npx nogyaan doctor` | Verifies Node.js runtime, build files, port 4321 availability, and audits JSON health across all client configs. |
-| `studio` | `npx nogyaan studio` | Directly launches the 2-Pane Director's Workbench UI at `http://localhost:4321`. |
+| `studio` | `npx nogyaan studio` | Opens the default Studio URL. If the server selected another port, use the session link NoGyaan returned. |
 | `presets` | `npx nogyaan presets` | Lists all active narrative cartridges (`presets/*.json`) and their dialogue language rules. |
 | `uninstall` | `npx nogyaan uninstall` | Safely removes `nogyaan` (and legacy entries) from all detected client configs without touching other servers. |
 
 ---
+
+### Use with Codex
+
+Register the same NoGyaan stdio server in Codex rather than importing the Claude Desktop bundle.
+From a terminal with Node.js installed, build the checked-out NoGyaan release with
+`npm ci` and `npm run build`, then register the compiled entry point:
+
+```powershell
+codex mcp add nogyaan --env "NOGYAAN_WORKSPACE=C:/path/to/your/workspace" -- node "C:/path/to/Nogyaan/dist/index.js"
+```
+
+Set the workspace to a writable folder. Restart Codex as needed and ask it to
+use NoGyaan to direct a video ad. Open the session link provided by NoGyaan.
+If the default Studio port is occupied, the session link uses an available port.
+Use separate workspace folders for simultaneous projects edited in separate clients.
+
+### Build the Claude Desktop release bundle
+
+Use a fresh checkout for packaging. Install the dependencies with `npm ci`,
+build with `npm run build`, then remove development dependencies with
+`npm prune --omit=dev`. With the MCPB CLI available, run
+`mcpb pack . nogyaan-release.mcpb`. The bundle ignore file excludes local
+sessions, client settings, and older bundles.
+
+Before publishing, install the resulting file in Claude Desktop and verify that
+it opens both a newly created project and an existing session. In Codex, register
+the stdio server separately and repeat the workflow. With both clients running,
+use the session link each client returns.
+
 
 ## How `nogyaan` Works (4 Keystrokes, Zero Prompt Engineering)
 
@@ -98,13 +127,13 @@ npx nogyaan init
    * `/preset-dev-product-launch` — High-tempo SaaS launch videos (100% English).
    * `/preset-tiktok-ugc-hook` — 3-second scroll-stoppers and retention arcs.
 2. **Branch & Prune (`1`, `2`, `3`, `N`):**
-   Claude proposes 3 options for each story beat. When you type `2`, `nogyaan` **physically deletes Options 1 and 3 from the state** so rejected ideas never bleed into later scenes, saving massive token costs.
+   Claude proposes 3 options for each story beat. When you type `2`, `nogyaan` **physically deletes Options 1 and 3 from the state** so later shot calls can use focused project context. Claude or Codex may still retain the previous messages. End-to-end token and render savings depend on the workflow and have not been benchmarked.
 3. **Lock Your Cast & Set (`CHAR_01`, `BG_01`, `PROD_01`):**
    Before compiling camera shots, lock your character turnaround and lighting. Use these descriptions to generate a single Base Image in Midjourney or Flux to feed into your video model.
 4. **Deferred DP Suite & The Temporal Handshake:**
    Claude acts as your Director of Photography, pitching 3 visual concepts. Once you pick one, it compiles a dense AI video payload. It enforces an **INGRESS / EGRESS temporal handshake**—meaning the exact physical end-state of Shot 1 is written into the start-state of Shot 2, allowing for flawless match-cut stitching.
-5. **The Live Director's Treatment (`http://localhost:4321`):**
-   Watch your script assemble in real-time on a premium, monochrome typography-driven web viewer. One-click copy your SOTA payloads to Kling/Runway, or **Export to PDF** to send a professional Blueprint to your clients.
+5. **The Live Director's Treatment:**
+   Watch your script assemble in real-time on a premium, monochrome typography-driven web viewer. Copy your video prompts to Kling or Runway, or export the **NoGyaan PDF** to share with clients.
 ---
 
 ## `nogyaan` vs. Normal Claude Chat
@@ -133,7 +162,7 @@ npx nogyaan init
 | `compile_sota_prompt` | DP Suite (Tool B) | `scene_id`, `shot_id`, `selected_option` ("1" \| "2" \| "3") | Compiles the selected concept into a single dense technical AI video diffusion payload with single-vector camera, spatial light anchoring, and temporal INGRESS/EGRESS handshake for image-to-video looping. |
 | `pitch_shot_options` | DP Suite | `scene_id`, `shot_id` | (Backward-compatible) Pitches 3 shot options and completely HALTS execution to yield to the user. |
 | `lock_shot_option` | DP Suite | `scene_id`, `shot_id`, `shot`, `spatial_facts` | (Backward-compatible) Locks selected shot option into state, silently updating rolling spatial room geometry. |
-| `reroll_node` | Post-Pitch | `node_id`, `user_feedback` | Targeted single-node re-roll without modifying untouched scenes or burning extra tokens. |
+| `reroll_node` | Post-Pitch | `node_id`, `user_feedback` | Targeted single-node re-roll while preserving other scenes. |
 
 ---
 
@@ -158,7 +187,7 @@ npx nogyaan init
 4. **Deferred DP Suite & Temporal Handshake (`pitch_shot_concepts` & `compile_sota_prompt`)**:
    - **Step A:** Claude calls `pitch_shot_concepts` (Tool A) and halts. Reply `1`, `2`, or `3`.
    - **Step B:** Claude calls `compile_sota_prompt` (Tool B). The technical prompt is compiled with strict single-vector camera moves and an **INGRESS / EGRESS temporal handshake**. The end state (`last_shot_egress`) of Shot 1 matches the start state of Shot 2, enabling seamless image-to-video looping in Kling, Runway, and Veo.
-   - **Step C:** Reply `N` for Next Shot or `S` for Next Scene. Review everything live on **`http://localhost:4321`**.
+   - **Step C:** Reply `N` for Next Shot or `S` for Next Scene. Review everything using the Studio link returned by NoGyaan.
 
 ---
 

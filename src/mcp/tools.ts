@@ -127,6 +127,7 @@ export const pitchShotConceptsSchema = z.object({
 export const compileSotaPromptSchema = z.object({
   session_id: z.string().min(1, 'session_id is required').describe('Target session ID'),
   scene_id: z.string().min(1, 'scene_id is required').describe('Scene ID (e.g. "SCENE_01")'),
+  pitch_id: z.string().min(1).optional().describe("Required for numbered choices. Pass the exact ID returned by the pitch."),
   selected_option: z.string().min(1, 'selected_option is required').describe('The selected shot option ("1", "2", "3") or visual intent text'),
   option: z.string().optional().describe('Alias for selected_option'),
   shot_id: z.string().optional().describe('Optional shot identifier (e.g. "SHOT_01")'),
@@ -233,7 +234,8 @@ export function registerMcpTools(
   writersRoomInput?: WritersRoomService,
   dpPitchInput?: DpPitchService,
   rerollServiceInput?: RerollService,
-  assetLockerInput?: AssetLockerService
+  assetLockerInput?: AssetLockerService,
+  studioOrigin = () => "http://localhost:4321"
 ): void {
   const presetIds = presetRegistry.getPresetIds();
 
@@ -600,6 +602,7 @@ export function registerMcpTools(
                 type: 'string',
                 description: 'Scene ID (e.g. "SCENE_01")'
               },
+              pitch_id: { type: "string", description: "Required for numbered choices. Use the ID returned by pitch_shot_concepts." },
               selected_option: {
                 type: 'string',
                 description: 'The selected shot option ("1", "2", "3", or visual intent description)'
@@ -1020,7 +1023,7 @@ export function registerMcpTools(
         }
 
         const isComplete = branchResult.session.stage === 'LOCK_ASSETS';
-        const dynamicStudioUrl = `http://localhost:4321/?session=${encodeURIComponent(sessionId)}`;
+        const dynamicStudioUrl = `${studioOrigin()}/?session=${encodeURIComponent(sessionId)}`;
         const systemMsg = isComplete
           ? `[SYSTEM: Scene 4 Climax locked. Call "extract_active_assets" to extract visual assets and tag scenes. Tell the user to type "N" to begin shot visual concepts. View live treatment at ${dynamicStudioUrl}. Keep your response under 2 sentences.]`
           : `[SYSTEM: Scene ${validated.scene_number || 1} locked. Propose 3 options for the next beat. Ask the user to reply ONLY with "1", "2", or "3" (or "R" to regenerate). Keep your response under 2 sentences.]`;
@@ -1408,7 +1411,7 @@ export function registerMcpTools(
         });
 
         const systemMsg =
-          '[SYSTEM: Pitch successful. Ask the user to reply ONLY with "1", "2", or "3" to select their shot. If they want to move on, tell them to type "N" for Next Shot or "S" for Next Scene. Keep your response under 2 sentences.]';
+          '[SYSTEM: Pitch successful. Ask the user to reply ONLY with "1", "2", or "3" to select this shot. Pass the returned shot_id and pitch_id when compiling. Keep your response under 2 sentences.]';
 
         const outputData = {
           status: 'YIELD_TO_USER',
@@ -1420,6 +1423,8 @@ export function registerMcpTools(
           current_stage: 'COMPILE_SHOTS',
           stage: 'COMPILE_SHOTS',
           concepts: result.concepts,
+          pitch_id: result.pitch_id,
+          generation_source: result.generation_source,
           spatial_memory: result.spatial_memory,
           last_shot_egress: result.last_shot_egress,
           system_instruction: systemMsg,
@@ -1458,6 +1463,7 @@ export function registerMcpTools(
         const result = await dp.compileSotaPrompt({
           scene_id: validated.scene_id,
           shot_id: validated.shot_id,
+          pitch_id: validated.pitch_id,
           selected_option: validated.selected_option || validated.option || '1',
           spatial_memory: validated.spatial_memory,
           last_shot_egress: validated.last_shot_egress,
@@ -1471,8 +1477,6 @@ export function registerMcpTools(
         const scenes = currentState.scenes || [];
         const resolvedSceneId = result.scene_id || validated.scene_id;
         const resolvedShotId = result.shot_id || validated.shot_id || 'SHOT_01';
-        const currentScene = scenes.find((s) => s.scene_id.toLowerCase() === resolvedSceneId.toLowerCase());
-        const shotCount = currentScene ? Object.keys(currentScene.shots || {}).length : 0;
 
         const isScene4 =
           /scene[_-]?0?4\b/i.test(resolvedSceneId) ||
@@ -1484,23 +1488,8 @@ export function registerMcpTools(
             scenes.findIndex((s) => s.scene_id.toLowerCase() === resolvedSceneId.toLowerCase()) === scenes.length - 1);
         const isFinalScene = isScene4 || (scenes.length >= 4 && isLastScene) || validated.is_final_scene === true;
 
-        const isShot3OrHigher =
-          /shot[_-]?0?[3-9]\b/i.test(resolvedShotId) ||
-          resolvedShotId.toLowerCase().includes('shot_3') ||
-          resolvedShotId.toLowerCase().includes('shot_03') ||
-          resolvedShotId.toLowerCase().includes('final');
-        const isExplicitFinalShot =
-          validated.is_final_shot === true ||
-          validated.final_shot === true;
-        const isFinalShot =
-          isExplicitFinalShot ||
-          (isFinalScene && isShot3OrHigher && shotCount >= 3);
-
-        // Do NOT automatically trigger COMPLETED just because Scene 4 receives its first shot.
-        // Users can lock multiple shots per scene. The system stays in SCENE_4_SETUP indefinitely until
-        // the user explicitly calls finalize_storyboard or passes is_final_shot.
-        const isWorkflowComplete = (isFinalScene && isFinalShot) || (result as any).workflow_complete === true;
-        const dynamicStudioUrl = `http://localhost:4321/?session=${encodeURIComponent(sessionId)}`;
+        const isWorkflowComplete = isFinalScene && (validated.is_final_shot === true || validated.final_shot === true);
+        const dynamicStudioUrl = `${studioOrigin()}/?session=${encodeURIComponent(sessionId)}`;
 
         const nextStageName = isWorkflowComplete
           ? 'COMPLETED'
@@ -1523,7 +1512,7 @@ export function registerMcpTools(
           '[SYSTEM: Prompt compiled and saved. Ask the user to type "N" for Next Shot or "S" for Next Scene. If they want to refine, tell them to type "R" with their notes. Keep your response under 2 sentences.]';
 
         const completionSystemMsg =
-          `[SYSTEM: This was the final shot of the storyboard. The workflow is complete. You MUST explicitly congratulate the user and tell them: "Your Director's Treatment is complete! Open ${dynamicStudioUrl} in your browser to view the final monochrome storyboard, copy your SOTA payloads for Kling/Runway, and Export your Blueprint to PDF." Do not ask for further prompts.]`;
+          `[SYSTEM: This was the final shot of the storyboard. The workflow is complete. You MUST explicitly congratulate the user and tell them: "Your Director's Treatment is complete! Open ${dynamicStudioUrl} in your browser to view the final monochrome storyboard, copy your SOTA payloads for Kling/Runway, and export the NoGyaan PDF." Do not ask for further prompts.]`;
 
         const systemMsg = isWorkflowComplete ? completionSystemMsg : normalSystemMsg;
 
@@ -1534,6 +1523,7 @@ export function registerMcpTools(
             : `SOTA AI prompt compiled and saved for ${result.scene_id} -> ${result.shot_id}. Temporal egress updated.`,
           workflow_complete: isWorkflowComplete,
           studio_url: dynamicStudioUrl,
+          generation_source: result.generation_source,
           currentStage: nextStageName,
           current_stage: nextStageName,
           stage: nextStageName,
@@ -1584,7 +1574,7 @@ export function registerMcpTools(
         });
 
         const systemMsg =
-          '[SYSTEM: Pitch successful. Ask the user to reply ONLY with "1", "2", or "3" to select their shot. If they want to move on, tell them to type "N" for Next Shot or "S" for Next Scene. Keep your response under 2 sentences.]';
+          '[SYSTEM: Pitch successful. Ask the user to reply ONLY with "1", "2", or "3" to select this shot. Pass the returned shot_id when compiling. Keep your response under 2 sentences.]';
 
         return {
           content: [
@@ -1648,8 +1638,6 @@ export function registerMcpTools(
 
         const currentState = currentSm.getState();
         const scenes = currentState.scenes || [];
-        const currentScene = scenes.find((s) => s.scene_id.toLowerCase() === validated.scene_id.toLowerCase());
-        const shotCount = currentScene ? Object.keys(currentScene.shots || {}).length : 0;
 
         const isScene4 =
           /scene[_-]?0?4\b/i.test(validated.scene_id) ||
@@ -1661,23 +1649,8 @@ export function registerMcpTools(
             scenes.findIndex((s) => s.scene_id.toLowerCase() === validated.scene_id.toLowerCase()) === scenes.length - 1);
         const isFinalScene = isScene4 || (scenes.length >= 4 && isLastScene) || validated.is_final_scene === true;
 
-        const isShot3OrHigher =
-          /shot[_-]?0?[3-9]\b/i.test(validated.shot_id) ||
-          validated.shot_id.toLowerCase().includes('shot_3') ||
-          validated.shot_id.toLowerCase().includes('shot_03') ||
-          validated.shot_id.toLowerCase().includes('final');
-        const isExplicitFinalShot =
-          validated.is_final_shot === true ||
-          validated.final_shot === true;
-        const isFinalShot =
-          isExplicitFinalShot ||
-          (isFinalScene && isShot3OrHigher && shotCount >= 3);
-
-        // Do NOT automatically trigger COMPLETED just because Scene 4 receives its first shot.
-        // Users can lock multiple shots per scene. The system stays in SCENE_4_SETUP indefinitely until
-        // the user explicitly calls finalize_storyboard or passes is_final_shot.
-        const isWorkflowComplete = isFinalScene && isFinalShot;
-        const dynamicStudioUrl = `http://localhost:4321/?session=${encodeURIComponent(sessionId)}`;
+        const isWorkflowComplete = isFinalScene && (validated.is_final_shot === true || validated.final_shot === true);
+        const dynamicStudioUrl = `${studioOrigin()}/?session=${encodeURIComponent(sessionId)}`;
 
         const nextStageName = isWorkflowComplete
           ? 'COMPLETED'
@@ -1700,7 +1673,7 @@ export function registerMcpTools(
           '[SYSTEM: Prompt compiled and saved. Ask the user to type "N" for Next Shot or "S" for Next Scene. If they want to refine, tell them to type "R" with their notes. Keep your response under 2 sentences.]';
 
         const completionSystemMsg =
-          `[SYSTEM: This was the final shot of the storyboard. The workflow is complete. You MUST explicitly congratulate the user and tell them: "Your Director's Treatment is complete! Open ${dynamicStudioUrl} in your browser to view the final monochrome storyboard, copy your SOTA payloads for Kling/Runway, and Export your Blueprint to PDF." Do not ask for further prompts.]`;
+          `[SYSTEM: This was the final shot of the storyboard. The workflow is complete. You MUST explicitly congratulate the user and tell them: "Your Director's Treatment is complete! Open ${dynamicStudioUrl} in your browser to view the final monochrome storyboard, copy your SOTA payloads for Kling/Runway, and export the NoGyaan PDF." Do not ask for further prompts.]`;
 
         const systemMsg = isWorkflowComplete ? completionSystemMsg : normalSystemMsg;
 
@@ -1885,8 +1858,8 @@ export function registerMcpTools(
           ds.finalizeStoryboard(sessionId);
         } catch {}
 
-        const dynamicStudioUrl = `http://localhost:4321/?session=${encodeURIComponent(sessionId)}`;
-        const completionSystemMsg = `[SYSTEM: This was the final shot of the storyboard. The workflow is complete. You MUST explicitly congratulate the user and tell them: "Your Director's Treatment is complete! Open ${dynamicStudioUrl} in your browser to view the final monochrome storyboard, copy your SOTA payloads for Kling/Runway, and Export your Blueprint to PDF." Do not ask for further prompts.]`;
+        const dynamicStudioUrl = `${studioOrigin()}/?session=${encodeURIComponent(sessionId)}`;
+        const completionSystemMsg = `[SYSTEM: This was the final shot of the storyboard. The workflow is complete. You MUST explicitly congratulate the user and tell them: "Your Director's Treatment is complete! Open ${dynamicStudioUrl} in your browser to view the final monochrome storyboard, copy your SOTA payloads for Kling/Runway, and export the NoGyaan PDF." Do not ask for further prompts.]`;
 
         return {
           content: [

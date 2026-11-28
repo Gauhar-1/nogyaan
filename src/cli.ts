@@ -463,12 +463,13 @@ program
   .command("init", { isDefault: true })
   .description("Configure the nogyaan MCP server in Claude Desktop, Cursor, and Claude Code (Default)")
   .option("--local", "Configure with local Node.js path to dist/index.js for active development/testing")
+  .option("--project-only", "Configure only project-local clients")
   .option("--project", "Also configure project-local .cursor/mcp.json, .mcp.json, and install Cursor rules")
   .action(async (options) => {
     console.log("\n🎬 \x1b[1m\x1b[32mnogyaan\x1b[0m \x1b[1m\x1b[37m— Video Director MCP Client Injector & Installer\x1b[0m\n");
 
     const isLocal = Boolean(options.local);
-    const isProject = Boolean(options.project);
+    const isProject = Boolean(options.project || options.projectOnly);
 
     // Resolve server command & args
     let serverEntry: McpServerEntry;
@@ -504,14 +505,16 @@ program
     const results: ConfigOpResult[] = [];
 
     // 1. Claude Desktop (Standard %APPDATA% + Windows MSIX Store if present)
-    const claudeTargets = getAllClaudeDesktopConfigTargets();
+    const claudeTargets = options.projectOnly ? [] : getAllClaudeDesktopConfigTargets();
     for (const t of claudeTargets) {
       results.push(safeInjectMcpServer(t.path, t.name, serverEntry));
     }
 
     // 2. Cursor Global
-    const cursorGlobalPath = getCursorGlobalConfigPath();
-    results.push(safeInjectMcpServer(cursorGlobalPath, "Cursor (Global)", serverEntry));
+    if (!options.projectOnly) {
+      const cursorGlobalPath = getCursorGlobalConfigPath();
+      results.push(safeInjectMcpServer(cursorGlobalPath, "Cursor (Global)", serverEntry));
+    }
 
     // 3. Project-Local (if --project flag passed)
     if (isProject) {

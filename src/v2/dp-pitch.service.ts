@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   AssetBible,
   NogyaanState,
@@ -34,6 +35,7 @@ export interface PitchShotConceptsInput {
 export interface CompileSotaPromptInput {
   scene_id: string;
   shot_id?: string;
+  pitch_id?: string;
   selected_option: string; // "1" | "2" | "3" | "Auteur" | "Kinetic" | "Theatrical" or visual intent text
   sota_payload?: string;
   visual_intent?: string;
@@ -46,7 +48,6 @@ export interface CompileSotaPromptInput {
 
 export class DpPitchService {
   private stateManager: StateManager;
-  private cachedConcepts: Map<string, Record<'1' | '2' | '3', ShotConcept>> = new Map();
 
   constructor(stateManager?: StateManager) {
     this.stateManager = stateManager || new StateManager();
@@ -66,7 +67,7 @@ export class DpPitchService {
 
     const scene = sm.getScene(input.scene_id);
     const existingShots = Object.keys(scene?.shots || {});
-    const resolvedShotId = input.shot_id || `SHOT_0${existingShots.length + 1}`;
+    const resolvedShotId = input.shot_id || `SHOT_${String(existingShots.length + 1).padStart(2, "0")}`;
 
     if (input.spatial_memory && input.spatial_memory.length > 0) {
       sm.appendSpatialMemory(input.scene_id, input.spatial_memory);
@@ -95,6 +96,7 @@ export class DpPitchService {
       }
     }
 
+    let generationSource = concepts ? 'provided' : 'model';
     if (!concepts && (process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY)) {
       try {
         concepts = await this.callLlmConcepts(input.scene_id, resolvedShotId, contextSlice);
@@ -104,19 +106,26 @@ export class DpPitchService {
     }
 
     if (!concepts) {
+      generationSource = 'heuristic';
       concepts = this.generateHeuristicConcepts(input.scene_id, resolvedShotId, contextSlice);
     }
 
-    // Cache concepts in memory for Tool B retrieval
-    const cacheKey = `${input.scene_id}:${resolvedShotId}`;
-    this.cachedConcepts.set(cacheKey, concepts);
-    // Also cache by scene_id fallback
-    this.cachedConcepts.set(input.scene_id, concepts);
+    const pitchId = randomUUID();
+    sm.savePendingShotPitch(input.scene_id, resolvedShotId, {
+      pitch_id: pitchId,
+      options: {
+        '1': concepts['1'].visual_intent,
+        '2': concepts['2'].visual_intent,
+        '3': concepts['3'].visual_intent
+      }
+    });
 
     return {
       scene_id: input.scene_id,
       shot_id: resolvedShotId,
       concepts,
+      pitch_id: pitchId,
+      generation_source: generationSource,
       spatial_memory: contextSlice.spatial_memory,
       last_shot_egress: contextSlice.last_shot_egress
     };
@@ -137,7 +146,7 @@ export class DpPitchService {
     spatial_memory: string[];
     sota_payload: string;
     visual_intent: string;
-    workflow_complete?: boolean;
+    generation_source: string;
   }> {
     const sm = input.state ? new StateManager() : this.stateManager;
     if (input.state) {
@@ -146,14 +155,13 @@ export class DpPitchService {
 
     const scene = sm.getScene(input.scene_id);
     const existingShots = Object.keys(scene?.shots || {});
-    const resolvedShotId = input.shot_id || `SHOT_0${Math.max(1, existingShots.length || 1)}`;
-
-    if (input.spatial_memory && input.spatial_memory.length > 0) {
-      sm.appendSpatialMemory(input.scene_id, input.spatial_memory);
-    }
+    const resolvedShotId = input.shot_id || `SHOT_${String(existingShots.length + 1).padStart(2, "0")}`;
 
     const contextSlice = sm.getShotContextSlice(input.scene_id, resolvedShotId);
     const lastEgress = input.last_shot_egress || contextSlice.last_shot_egress || '';
+    if (input.spatial_memory) {
+      contextSlice.spatial_memory = [...new Set([...contextSlice.spatial_memory, ...input.spatial_memory])];
+    }
 
     const sceneMatch = input.scene_id.match(/(\d+)/);
     const sceneNumber = sceneMatch ? parseInt(sceneMatch[1], 10) : 1;
@@ -163,25 +171,29 @@ export class DpPitchService {
 
     // 1. Resolve visual_intent
     let visualIntent = input.visual_intent || '';
-    if (!visualIntent) {
-      const cacheKey = `${input.scene_id}:${resolvedShotId}`;
-      const cached = this.cachedConcepts.get(cacheKey) || this.cachedConcepts.get(input.scene_id);
-
-      const sel = (input.selected_option || '1').trim();
-      if (sel === '1' || sel === 'A' || sel.toLowerCase() === 'auteur') {
-        visualIntent = cached?.['1']?.visual_intent || this.generateHeuristicConcepts(input.scene_id, resolvedShotId, contextSlice)['1'].visual_intent;
-      } else if (sel === '2' || sel === 'B' || sel.toLowerCase() === 'kinetic') {
-        visualIntent = cached?.['2']?.visual_intent || this.generateHeuristicConcepts(input.scene_id, resolvedShotId, contextSlice)['2'].visual_intent;
-      } else if (sel === '3' || sel === 'C' || sel.toLowerCase() === 'theatrical') {
-        visualIntent = cached?.['3']?.visual_intent || this.generateHeuristicConcepts(input.scene_id, resolvedShotId, contextSlice)['3'].visual_intent;
-      } else {
-        visualIntent = input.selected_option;
+    const saved = sm.getPendingShotPitch(input.scene_id, resolvedShotId);
+    if (input.pitch_id && input.pitch_id !== saved?.pitch_id) {
+      throw new Error("This pitch is no longer current. Ask the user to choose from the latest pitch.");
+    }
+    if (!visualIntent || input.pitch_id) {
+      const selection = input.selected_option.trim();
+      const aliases: Record<string, '1' | '2' | '3'> = {
+        '1': '1', a: '1', auteur: '1', '2': '2', b: '2', kinetic: '2', '3': '3', c: '3', theatrical: '3'
+      };
+      const option = Object.hasOwn(aliases, selection.toLowerCase()) ? aliases[selection.toLowerCase()] : undefined;
+      if (input.pitch_id && !option) {
+        throw new Error('Choose option 1, 2, or 3 for the supplied pitch ID.');
       }
+      if (option && (!saved || !input.pitch_id)) {
+        throw new Error(`No saved concepts for ${input.scene_id} ${resolvedShotId}. Pitch this shot and pass its pitch_id when choosing an option.`);
+      }
+      visualIntent = option && saved ? saved.options[option] : selection;
     }
 
     // 2. Generate SOTA Video Payload adhering to the 4 strict physics rules
     // If the caller / LLM directly provided a dynamic sota_payload, use it directly without template overrides!
     let sotaPayload = input.sota_payload ? input.sota_payload.trim() : '';
+    let generationSource = sotaPayload ? 'provided' : 'model';
     let egress = input.egress ? parseStrictEgress(input.egress) : '';
     let spatialFacts: string[] = input.spatial_facts || [];
 
@@ -207,6 +219,7 @@ export class DpPitchService {
     }
 
     if (!sotaPayload) {
+      generationSource = 'heuristic';
       const compiled = this.generateDynamicSotaPayload(
         input.scene_id,
         resolvedShotId,
@@ -237,36 +250,18 @@ export class DpPitchService {
     };
 
     // 3. Save silently to local state: updates scene.shots, scene.last_shot_egress, and spatial_memory
+    if (input.pitch_id) {
+      sm.verifyCurrentShotPitch(input.scene_id, resolvedShotId, input.pitch_id);
+    }
     const updatedState = sm.saveShotNode(
       input.scene_id,
       resolvedShotId,
       shotNode,
       egress,
-      spatialFacts
+      [...(input.spatial_memory || []), ...spatialFacts]
     );
 
     const updatedScene = updatedState.scenes.find((s) => s.scene_id === input.scene_id);
-
-    // Detect workflow completion: final shot of the final scene (e.g. Scene 4, Shot 3)
-    const scenes = updatedState.scenes || [];
-    const isScene4 =
-      /scene[_-]?0?4\b/i.test(input.scene_id) ||
-      input.scene_id.toLowerCase().includes('climax') ||
-      input.scene_id.toLowerCase().includes('scene_4');
-    const isLastScene =
-      scenes.length > 0 &&
-      (input.scene_id.toLowerCase() === scenes[scenes.length - 1].scene_id.toLowerCase() ||
-        scenes.findIndex((s) => s.scene_id.toLowerCase() === input.scene_id.toLowerCase()) === scenes.length - 1);
-    const isFinalScene = isScene4 || (scenes.length >= 4 && isLastScene);
-
-    const shotCount = updatedScene ? Object.keys(updatedScene.shots || {}).length : 0;
-    const isShot3OrHigher =
-      /shot[_-]?0?[3-9]\b/i.test(resolvedShotId) ||
-      resolvedShotId.toLowerCase().includes('shot_3') ||
-      resolvedShotId.toLowerCase().includes('shot_03') ||
-      resolvedShotId.toLowerCase().includes('final');
-    const isFinalShot = isShot3OrHigher || shotCount >= 3;
-    const isWorkflowComplete = isFinalScene && isFinalShot;
 
     return {
       success: true,
@@ -277,7 +272,7 @@ export class DpPitchService {
       spatial_memory: updatedScene?.spatial_memory || [],
       sota_payload: sotaPayload,
       visual_intent: visualIntent,
-      workflow_complete: isWorkflowComplete
+      generation_source: generationSource
     };
   }
 
@@ -499,7 +494,7 @@ Output exactly 3 human-readable visual intent concepts in raw minified JSON:
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'claude-3-5-sonnet-20241022',
+          model: process.env.NOGYAAN_ANTHROPIC_MODEL || 'claude-sonnet-4-6',
           max_tokens: 1024,
           system: SHOT_CONCEPTS_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: userPrompt }]
@@ -575,7 +570,7 @@ Compile into raw minified JSON:
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'claude-3-5-sonnet-20241022',
+          model: process.env.NOGYAAN_ANTHROPIC_MODEL || 'claude-sonnet-4-6',
           max_tokens: 1024,
           system: COMPILE_SOTA_PROMPT_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: userPrompt }]

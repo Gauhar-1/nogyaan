@@ -397,7 +397,7 @@ CRITICAL: When rerolling, you must COMPLETELY REWRITE the sota_payload and visua
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'claude-3-5-sonnet-20241022',
+          model: process.env.NOGYAAN_ANTHROPIC_MODEL || 'claude-sonnet-4-6',
           max_tokens: 1024,
           system: REROLL_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: userPrompt }]

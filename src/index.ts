@@ -157,14 +157,39 @@ export function listAllSessions(): SessionSummary[] {
   return results;
 }
 
-function startStudioServer(port: number = 4321): void {
-  const server = http.createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+function getStudioSession(requestedId?: string): { sessionId?: string; manager: StateManager } {
+  const sessionId = requestedId?.trim() || listAllSessions()[0]?.sessionId;
+  if (!sessionId) return { manager: stateManager };
+  if (sessionId.startsWith('.') || /[<>:"/\\|?*]/.test(sessionId) || sessionId.includes('\0')) {
+    throw new URIError('Invalid session ID.');
+  }
+  const sessionPath = path.join(sessionService.getSessionsDir(), `${sessionId}.json`);
+  return { sessionId, manager: new StateManager(sessionPath, sessionId, true) };
+}
 
-    if (req.method === 'OPTIONS') {
-      res.writeHead(200);
+function sendStudioSessionError(res: http.ServerResponse, error: unknown): void {
+  let status = 500;
+  let message = 'Could not read the saved session. Check the NoGyaan server log.';
+  if (error instanceof URIError) {
+    status = 400;
+    message = 'Invalid session ID.';
+  } else if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+    status = 404;
+    message = 'Saved session not found.';
+  } else {
+    console.error('[nogyaan] Studio session load failed:', error);
+  }
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify({ error: message }));
+}
+
+function startStudioServer(port: number = 4321): Promise<string> {
+  const server = http.createServer((req, res) => {
+    const host = req.headers.host;
+    const origin = req.headers.origin;
+    if (!host || !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) ||
+        (origin && origin !== `http://${host}`)) {
+      res.writeHead(403);
       res.end();
       return;
     }
@@ -194,7 +219,7 @@ function startStudioServer(port: number = 4321): void {
           : sessionService.getLatestSession();
       } catch {}
       if (currentSession) {
-        res.end(JSON.stringify(currentSession, null, 2));
+        res.end(JSON.stringify({ ...currentSession, pending_shot_concepts: undefined }, null, 2));
       } else {
         res.end(JSON.stringify({ status: 'NO_ACTIVE_SESSION' }));
       }
@@ -213,34 +238,19 @@ function startStudioServer(port: number = 4321): void {
        parsedUrl.pathname === '/api/v2/state' ||
        parsedUrl.pathname.startsWith('/api/v2/state/'))
     ) {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-
-      // Check path param: /api/state/:sessionId or /api/v2/state/:sessionId
-      let requestedId: string | undefined = undefined;
-      const pathMatch = parsedUrl.pathname.match(/^\/api\/(?:v2\/)?state\/(.+)$/);
-      if (pathMatch && pathMatch[1] && pathMatch[1].trim()) {
-        requestedId = decodeURIComponent(pathMatch[1].trim());
-      }
-
-      // Check query param: ?session=..., ?session_id=..., ?sessionId=...
-      if (!requestedId) {
-        requestedId =
+      try {
+        const pathMatch = parsedUrl.pathname.match(/^\/api\/(?:v2\/)?state\/(.+)$/);
+        const requestedId = (pathMatch ? decodeURIComponent(pathMatch[1]) : undefined) ||
           parsedUrl.searchParams.get('session') ||
           parsedUrl.searchParams.get('session_id') ||
           parsedUrl.searchParams.get('sessionId') ||
           undefined;
+        const { manager } = getStudioSession(requestedId);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(manager.getState(), null, 2));
+      } catch (error) {
+        sendStudioSessionError(res, error);
       }
-
-      // If missing from both path and query, fetch most recently modified session
-      if (!requestedId) {
-        const sessions = listAllSessions();
-        if (sessions.length > 0) {
-          requestedId = sessions[0].sessionId;
-        }
-      }
-
-      const sm = requestedId ? StateManager.forSession(requestedId) : stateManager;
-      res.end(JSON.stringify(sm.getState(), null, 2));
       return;
     }
 
@@ -253,25 +263,18 @@ function startStudioServer(port: number = 4321): void {
        parsedUrl.pathname === '/api/pdf')
     ) {
       try {
-        let requestedId =
+        const requestedId =
           parsedUrl.searchParams.get('session') ||
           parsedUrl.searchParams.get('session_id') ||
           parsedUrl.searchParams.get('sessionId') ||
           undefined;
 
-        if (!requestedId) {
-          const sessions = listAllSessions();
-          if (sessions.length > 0) {
-            requestedId = sessions[0].sessionId;
-          }
-        }
-
-        const sm = requestedId ? StateManager.forSession(requestedId) : stateManager;
-        const currentState = sm.getState();
+        const { manager } = getStudioSession(requestedId);
+        const currentState = manager.getState();
         const pdfBuffer = generateTreatmentPdfBuffer(currentState);
         const filename = currentState.project_id
-          ? `${currentState.project_id.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-blueprint.pdf`
-          : 'directors-treatment-blueprint.pdf';
+          ? `nogyaan-${currentState.project_id.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-treatment.pdf`
+          : 'nogyaan-treatment.pdf';
 
         res.writeHead(200, {
           'Content-Type': 'application/pdf',
@@ -279,9 +282,8 @@ function startStudioServer(port: number = 4321): void {
           'Content-Length': pdfBuffer.length
         });
         res.end(pdfBuffer);
-      } catch (err: any) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: `Failed to generate PDF: ${err.message}` }));
+      } catch (error) {
+        sendStudioSessionError(res, error);
       }
       return;
     }
@@ -291,49 +293,49 @@ function startStudioServer(port: number = 4321): void {
       req.method === 'GET' &&
       (parsedUrl.pathname === '/api/v2/events' || parsedUrl.pathname === '/api/events')
     ) {
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-        'Access-Control-Allow-Origin': '*'
-      });
-
-      let requestedId =
+      const requestedId =
         parsedUrl.searchParams.get('session') ||
         parsedUrl.searchParams.get('session_id') ||
         parsedUrl.searchParams.get('sessionId') ||
         undefined;
 
-      if (!requestedId) {
-        const sessions = listAllSessions();
-        if (sessions.length > 0) {
-          requestedId = sessions[0].sessionId;
-        }
+      let session: ReturnType<typeof getStudioSession>;
+      try {
+        session = getStudioSession(requestedId);
+      } catch (error) {
+        sendStudioSessionError(res, error);
+        return;
       }
 
-      const sm = requestedId ? StateManager.forSession(requestedId) : stateManager;
+      const { manager: sm, sessionId } = session;
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive'
+      });
 
       // Send initial handshake and state
       res.write(`: connected\n\n`);
-      res.write(`data: ${JSON.stringify({ type: 'INIT', state: sm.getState(), sessionId: requestedId })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'INIT', state: sm.getState(), sessionId })}\n\n`);
 
-      // Subscribe to state changes triggered by MCP tools or UI actions
-      const unsubscribe = sm.subscribe((updatedState) => {
+      let lastSnapshot = JSON.stringify(sm.getState());
+      const refresh = setInterval(() => {
         try {
-          res.write(`data: ${JSON.stringify({ type: 'STATE_UPDATED', state: updatedState, sessionId: requestedId })}\n\n`);
-        } catch {}
-      });
-
-      // Keepalive heartbeat
-      const heartbeat = setInterval(() => {
-        try {
-          res.write(`: heartbeat\n\n`);
-        } catch {}
-      }, 15000);
-
-      req.on('close', () => {
+          const { manager } = getStudioSession(sessionId);
+          const state = manager.getState();
+          const snapshot = JSON.stringify(state);
+          if (snapshot !== lastSnapshot) {
+            lastSnapshot = snapshot;
+            res.write(`data: ${JSON.stringify({ type: 'STATE_UPDATED', state, sessionId })}\n\n`);
+          }
+        } catch {
+          // A session being saved or removed must not terminate the listener.
+        }
+      }, 1000);
+      const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 15000);
+      res.on('close', () => {
+        clearInterval(refresh);
         clearInterval(heartbeat);
-        unsubscribe();
       });
       return;
     }
@@ -659,16 +661,31 @@ function startStudioServer(port: number = 4321): void {
     res.end('Not Found');
   });
 
-  server.on('error', (err: any) => {
-    if (err.code === 'EADDRINUSE') {
-      console.error(`[nogyaan] Studio canvas port ${port} is already active.`);
-    } else {
-      console.error('[nogyaan] Studio server error:', err);
+  return new Promise((resolve, reject) => {
+    function onError(error: NodeJS.ErrnoException): void {
+      server.off('listening', onListening);
+      if (error.code === 'EADDRINUSE' && port !== 0) {
+        port = 0;
+        console.error('[nogyaan] Studio default port in use. Selecting an available port.');
+        server.listen(port, '127.0.0.1', onListening);
+        return;
+      }
+      reject(error);
     }
-  });
-
-  server.listen(port, () => {
-    console.error(`[nogyaan] Studio visual canvas running at http://localhost:${port}`);
+    function onListening(): void {
+      server.off('error', onError);
+      server.on('error', (error) => console.error('[nogyaan] Studio server error:', error));
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        reject(new Error('Could not determine the Studio URL.'));
+        return;
+      }
+      const origin = `http://localhost:${address.port}`;
+      console.error(`[nogyaan] Studio visual canvas running at ${origin}`);
+      resolve(origin);
+    }
+    server.on('error', onError);
+    server.listen(port, '127.0.0.1', onListening);
   });
 }
 
@@ -693,6 +710,8 @@ const server = new Server(
 // Register Dynamic MCP Prompts for Claude Slash Commands (/preset-...)
 registerMcpPrompts(server, presetRegistry);
 
+let studioOrigin = 'http://localhost:4321';
+
 // Register MCP Tools (list_presets, init_brief, branch_scene, lock_assets, pitch_script_options, pitch_shot_options, etc.)
 registerMcpTools(
   server,
@@ -703,7 +722,8 @@ registerMcpTools(
   writersRoom,
   dpPitch,
   rerollService,
-  assetLocker
+  assetLocker,
+  () => studioOrigin
 );
 
 // Expose Resources: Current Active Story Graph and V2 State
@@ -733,13 +753,13 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     request.params.uri === 'nogyaan://story_graph' ||
     request.params.uri.endsWith('://story_graph')
   ) {
-    const session = sessionService.loadSession();
+    const session = sessionService.getLatestSession();
     return {
       contents: [
         {
           uri: request.params.uri,
           mimeType: 'application/json',
-          text: JSON.stringify(session || {}, null, 2)
+          text: JSON.stringify({ ...session, pending_shot_concepts: undefined }, null, 2)
         }
       ]
     };
@@ -769,14 +789,17 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
 // ============================================================================
 
 async function main() {
-  startStudioServer(4321);
+  const port = Number(process.env.NOGYAAN_STUDIO_PORT ?? 4321);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid NOGYAAN_STUDIO_PORT.");
+  studioOrigin = await startStudioServer(port);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('[nogyaan] nogyaan MCP Server running on stdio.');
+  return studioOrigin;
 }
 
-main().catch((err) => {
+export const studioReady = main().catch((err) => {
   console.error('[nogyaan] Fatal server error:', err);
   process.exit(1);
 });

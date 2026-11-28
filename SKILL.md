@@ -89,7 +89,7 @@ flowchart LR
 
 ## 5. INTERACTIVE DP SUITE: DEFERRED GENERATION & SOTA VIDEO PHYSICS
 
-The AI must **NEVER** generate a video prompt at the scene level. Monolithic scene prompts, batch scene generation, and standalone scene-level camera directions are strictly forbidden. Modern video diffusion models (**Kling 3.0**, **Veo 3.1**, **Runway Gen-4.5 / Gen-3**, **Sora**) require serialized shot-by-shot precision.
+The AI must **NEVER** generate a video prompt at the scene level. Monolithic scene prompts, batch scene generation, and standalone scene-level camera directions are strictly forbidden. Modern video diffusion models (**Kling 3.0**, **Veo 3.1**, **Runway Gen-4.5 / Gen-3**) require serialized shot-by-shot precision.
 
 ### The Two-Tool Workflow (Deferred Payload Generation)
 
@@ -100,7 +100,7 @@ The AI must **NEVER** generate a video prompt at the scene level. Monolithic sce
    - **THE YIELD (Hard Halt):** Execution completely **HALTS**. Waits for the user to reply with a single keystroke: `1`, `2`, or `3`.
 
 2. **Tool B (`compile_sota_prompt`):**
-   - **Inputs:** `scene_id`, `shot_id`, `selected_option` ("1" | "2" | "3").
+   - **Inputs:** `session_id`, `scene_id`, the exact `shot_id` and `pitch_id` returned by Tool A, `selected_option` ("1" | "2" | "3").
    - **SOTA Video Physics Compilation:** Compiles the single selected concept into a dense AI video diffusion payload and saves it into local state.
    - **SOTA Video Physics Rules:**
      - **Single-Vector Camera:** Strictly NO compound moves (no "pan then tilt"). One shot = exactly one continuous camera vector or static locked hold.
@@ -111,6 +111,6 @@ The AI must **NEVER** generate a video prompt at the scene level. Monolithic sce
        - **EGRESS ("Shot ends with..."):** Concludes with exact resting coordinates that silently update `scene.last_shot_egress` for the next shot.
      - **Silent Spatial Mutation:** Updates `spatial_memory` with newly established room coordinates.
 
-Inspect the live Director's Treatment anytime at **`http://localhost:4321`**:
+Open the session-specific Studio link returned by NoGyaan to inspect the live Director's Treatment:
 - **Left Sticky Sidebar (25%):** Asset Locker (`@CHAR_01`, `@BG_01`, `@PROD_01`), Global Medium selector, and Persistent Cinematic Rules (`global_director_notes`).
 - **Main Timeline (75%):** Locked Narrative Beats, Active Refs, Rolling Spatial Memory, Temporal Egress tracking, and DP Shot Cards with one-click **"COPY FOR KLING/RUNWAY"** and targeted re-roll inputs.

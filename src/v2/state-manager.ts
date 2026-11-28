@@ -11,6 +11,7 @@ import {
   Medium,
   NogyaanState,
   NogyaanStateSchema,
+  PendingShotConceptsSchema,
   Scene,
   ShotNode
 } from './types.js';
@@ -79,10 +80,10 @@ export class StateManager {
   private state: NogyaanState;
   private listeners: Set<(state: NogyaanState) => void> = new Set();
 
-  constructor(customFilePath?: string, sessionId?: string) {
+  constructor(customFilePath?: string, sessionId?: string, readOnly = false) {
     this.sessionId = sessionId;
     this.filePath = customFilePath || (sessionId ? this.resolveSessionFilePath(sessionId) : this.resolveStateFilePath());
-    this.state = this.loadFromFile();
+    this.state = this.loadFromFile(readOnly);
   }
 
   public static forSession(sessionId: string, baseDir?: string): StateManager {
@@ -189,8 +190,8 @@ export class StateManager {
     };
   }
 
-  public loadFromFile(): NogyaanState {
-    if (fs.existsSync(this.filePath)) {
+  public loadFromFile(readOnly = false): NogyaanState {
+    if (readOnly || fs.existsSync(this.filePath)) {
       try {
         const raw = fs.readFileSync(this.filePath, 'utf-8');
         const parsed = JSON.parse(raw);
@@ -259,11 +260,18 @@ export class StateManager {
           global_director_notes: globalDirectorNotes,
           global_medium: globalMedium,
           assets,
-          scenes: normalizedScenes
+          scenes: normalizedScenes,
+          pending_shot_concepts: Object.fromEntries(
+            Object.entries(parsed.pending_shot_concepts || {}).flatMap(([key, value]) => {
+              const pending = PendingShotConceptsSchema.safeParse(value);
+              return pending.success ? [[key, pending.data]] : [];
+            })
+          )
         };
 
         return NogyaanStateSchema.parse(stateObj);
       } catch (err: any) {
+        if (readOnly) throw err;
         console.warn(
           `[StateManager] Failed to parse existing state file at ${this.filePath} (${err.message}). Initializing default state.`
         );
@@ -366,6 +374,7 @@ export class StateManager {
       assets: mergedAssets,
       asset_bible: validated.assets,
       scenes: mergedScenes,
+      pending_shot_concepts: validated.pending_shot_concepts,
       scene_tags: sceneTags,
       sessionId: existingData.sessionId || validated.project_id,
       updatedAt: new Date().toISOString()
@@ -416,14 +425,34 @@ export class StateManager {
   }
 
   public getState(): NogyaanState {
-    return JSON.parse(JSON.stringify(this.state));
+    const snapshot: NogyaanState = JSON.parse(JSON.stringify(this.state));
+    delete snapshot.pending_shot_concepts;
+    return snapshot;
   }
 
   public setState(newState: NogyaanState): NogyaanState {
     const validated = NogyaanStateSchema.parse(newState);
-    this.state = validated;
+    validated.pending_shot_concepts = this.state.pending_shot_concepts;
     this.saveToFile(validated);
     return this.getState();
+  }
+
+  public getPendingShotPitch(sceneId: string, shotId: string) {
+    const key = JSON.stringify([sceneId, shotId]);
+    return this.state.pending_shot_concepts?.[key];
+  }
+
+  public verifyCurrentShotPitch(sceneId: string, shotId: string, pitchId: string): void {
+    this.state = this.loadFromFile(true);
+    if (this.getPendingShotPitch(sceneId, shotId)?.pitch_id !== pitchId) {
+      throw new Error('This pitch is no longer current. Ask the user to choose from the latest pitch.');
+    }
+  }
+
+  public savePendingShotPitch(sceneId: string, shotId: string, pitch: NonNullable<ReturnType<StateManager['getPendingShotPitch']>>): void {
+    const key = JSON.stringify([sceneId, shotId]);
+    this.state.pending_shot_concepts = { ...this.state.pending_shot_concepts, [key]: pitch };
+    this.saveToFile();
   }
 
   public subscribe(listener: (state: NogyaanState) => void): () => void {
@@ -607,6 +636,9 @@ export class StateManager {
       this.updateOrAppendSpatialFact(scene.spatial_memory, fact);
     }
 
+    if (this.state.pending_shot_concepts) {
+      delete this.state.pending_shot_concepts[JSON.stringify([scene_id, shot_id])];
+    }
     this.saveToFile();
     return this.getState();
   }

@@ -57,11 +57,12 @@ export function registerMcpPrompts(
       '',
       'MANDATORY INITIALIZATION DIRECTIVE:',
       `1. Immediately invoke the "init_brief" tool with:`,
+      `   - session_id: generate a unique slug for this project and reuse it in every later tool call`,
       `   - preset: "${preset.id}" (or preset_id: "${preset.id}")`,
       `   - company: [Extract brand name from "${companyAndProduct}"]`,
       `   - product: [Extract product from "${companyAndProduct}"]`,
       `   - goal: "${adGoal}"`,
-      `2. Strictly follow the 1/2/3/R branching contract for Scene 1 Setup.`,
+      `2. Pitch three abstract campaign premises and wait for the user to pick one. Call lock_core_theme with the chosen premise and the same session_id before pitching Scene 1. Use the 1/2/3/R selection flow.`,
       `3. Never output technical camera jargon (e.g., focal lengths or apertures) during narrative branching.`
     ].join('\n');
 

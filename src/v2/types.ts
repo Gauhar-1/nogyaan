@@ -150,6 +150,8 @@ export const ShotConceptSchema = z.object({
 });
 
 export interface ShotConceptsPitch {
+  generation_source: string;
+  pitch_id: string;
   scene_id: string;
   shot_id: string;
   concepts: Record<'1' | '2' | '3', ShotConcept>;
@@ -175,7 +177,13 @@ export const SceneSchema = z.object({
   shots: z.record(ShotNodeSchema).default({})
 });
 
+export const PendingShotConceptsSchema = z.object({
+  pitch_id: z.string().min(1),
+  options: z.object({ '1': z.string(), '2': z.string(), '3': z.string() })
+});
+
 export interface NogyaanState {
+  pending_shot_concepts?: Record<string, z.infer<typeof PendingShotConceptsSchema>>;
   project_id: string;
   core_premise?: string;
   global_director_notes?: string; // Persistent cinematic rules (e.g., "Scene 4 must visually mirror Scene 1")
@@ -190,7 +198,8 @@ export const NogyaanStateSchema = z.object({
   global_director_notes: z.string().default(''),
   global_medium: MediumSchema,
   assets: AssetBibleSchema,
-  scenes: z.array(SceneSchema)
+  scenes: z.array(SceneSchema),
+  pending_shot_concepts: z.record(PendingShotConceptsSchema).optional()
 }).passthrough();
 
 export interface AssetExtractionResult {

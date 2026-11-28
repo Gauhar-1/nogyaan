@@ -400,7 +400,7 @@ try {
   });
 
   const rawConcepts = conceptsCall.content[0].text;
-  assert(rawConcepts.includes('[SYSTEM: Pitch successful. Ask the user to reply ONLY with "1", "2", or "3" to select their shot. If they want to move on, tell them to type "N" for Next Shot or "S" for Next Scene. Keep your response under 2 sentences.]'));
+  assert(rawConcepts.includes('[SYSTEM: Pitch successful. Ask the user to reply ONLY with "1", "2", or "3" to select this shot. Pass the returned shot_id and pitch_id when compiling. Keep your response under 2 sentences.]'));
 
   const conceptsData = JSON.parse(rawConcepts.slice(rawConcepts.indexOf('{')));
   assert.equal(conceptsData.status, 'YIELD_TO_USER');
@@ -426,7 +426,8 @@ try {
         session_id: testSessionId,
         scene_id: 'SCENE_01',
         shot_id: 'SHOT_01',
-        selected_option: '1'
+        selected_option: '1',
+        pitch_id: conceptsData.pitch_id
       }
     }
   });
@@ -454,6 +455,21 @@ try {
   const sliceForShot2 = stateManager.getShotContextSlice('SCENE_01', 'SHOT_02');
   assert.equal(sliceForShot2.last_shot_egress, shot1Egress, 'Shot 2 context slice must receive Shot 1 egress');
 
+  const secondShotPitch = await callHandler({
+    params: {
+      name: 'pitch_shot_concepts',
+      arguments: { session_id: testSessionId, scene_id: 'SCENE_01', shot_id: 'SHOT_02' }
+    }
+  });
+  const pitch2Text = secondShotPitch.content[0].text;
+  const pendingPitch = JSON.parse(pitch2Text.slice(pitch2Text.indexOf('{')));
+  const selectedIntent = pendingPitch.concepts['2'].visual_intent;
+  assert.equal(stateManager.getState().pending_shot_concepts, undefined);
+  const rejected = await callHandler({ params: { name: 'compile_sota_prompt', arguments: {
+    session_id: testSessionId, scene_id: 'SCENE_01', shot_id: 'SHOT_02', selected_option: '2', pitch_id: conceptsData.pitch_id
+  } } });
+  assert.equal(rejected.isError, true);
+  assert.match(rejected.content[0].text, /no longer current/);
   const compileCall2 = await callHandler({
     params: {
       name: 'compile_sota_prompt',
@@ -461,7 +477,8 @@ try {
         session_id: testSessionId,
         scene_id: 'SCENE_01',
         shot_id: 'SHOT_02',
-        selected_option: '2'
+        selected_option: '2',
+        pitch_id: pendingPitch.pitch_id
       }
     }
   });
@@ -470,6 +487,7 @@ try {
   const compileData2 = JSON.parse(rawCompile2.slice(rawCompile2.indexOf('{')));
   assert.equal(compileData2.success, true);
   assert.equal(compileData2.shot_id, 'SHOT_02');
+  assert.equal(compileData2.shot.visual_intent, selectedIntent);
 
   const payload2 = compileData2.shot.sota_payload;
   assert(payload2.includes('Shot begins with'), 'Shot 2 SOTA payload must contain INGRESS clause');
@@ -492,14 +510,16 @@ try {
         session_id: testSessionId,
         scene_id: 'SCENE_04',
         shot_id: 'SHOT_03',
-        selected_option: '1'
+        selected_option: '1',
+        visual_intent: 'The product comes to rest in the final frame.',
+        is_final_shot: true
       }
     }
   });
 
   const rawFinalText = compileFinalCall.content[0].text;
   const expectedFinishLineInstruction =
-    `[SYSTEM: This was the final shot of the storyboard. The workflow is complete. You MUST explicitly congratulate the user and tell them: "Your Director's Treatment is complete! Open http://localhost:4321/?session=${testSessionId} in your browser to view the final monochrome storyboard, copy your SOTA payloads for Kling/Runway, and Export your Blueprint to PDF." Do not ask for further prompts.]`;
+    `[SYSTEM: This was the final shot of the storyboard. The workflow is complete. You MUST explicitly congratulate the user and tell them: "Your Director's Treatment is complete! Open http://localhost:4321/?session=${testSessionId} in your browser to view the final monochrome storyboard, copy your SOTA payloads for Kling/Runway, and export the NoGyaan PDF." Do not ask for further prompts.]`;
 
   assert(
     rawFinalText.includes(expectedFinishLineInstruction),

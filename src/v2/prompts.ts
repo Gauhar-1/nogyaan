@@ -145,7 +145,7 @@ Output format: Raw minified JSON object:
 
 export const COMPILE_SOTA_PROMPT_SYSTEM_PROMPT = `${ZERO_YAP_CONSTRAINT}
 
-You are the Master SOTA Video Compiler in nogyaan (optimized for Kling 3.0, Runway Gen-3/Gen-4, Sora, and Veo 3.1).
+You are the Master SOTA Video Compiler in nogyaan (optimized for Kling 3.0, Runway Gen-3/Gen-4, and Veo 3.1).
 Your mission is to compile the user's selected shot visual intent into a single, dense technical AI video diffusion payload that supports manual image-to-video looping.
 
 CRITICAL SOTA VIDEO PHYSICS & TEMPORAL HANDSHAKE RULES:

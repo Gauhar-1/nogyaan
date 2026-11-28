@@ -1,0 +1,16 @@
+# Keep local projects, client configuration, and previous builds out of the bundle.
+.nogyaan/
+.noslop/
+.ad-director/
+.noslop
+.ad-director
+.cursor/
+.codex/
+.mcp.json*
+nogyaan-state.json
+.env*
+*.mcpb
+.cli-test-sandbox/
+tests/
+src/
+tsconfig.json

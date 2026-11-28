@@ -22,7 +22,7 @@ export function buildTreatmentPdfDoc(state: NogyaanState): jsPDF {
   const marginBottom = 45;
   const maxContentY = pageHeight - marginBottom; // 796.89 pt
 
-  const projectId = state.project_id || 'NOGYAAN PRODUCTION BLUEPRINT';
+  const projectId = state.project_id || 'NOGYAAN PRODUCTION';
   const medium = state.global_medium || 'Live-Action Cinematic';
   const premise = state.core_premise || 'No core premise recorded.';
   const notes = state.global_director_notes || '';
@@ -71,7 +71,7 @@ export function buildTreatmentPdfDoc(state: NogyaanState): jsPDF {
   doc.setFont('courier', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(110, 110, 110);
-  doc.text('NOGYAAN STUDIO // PRODUCTION SPECIFICATION BLUEPRINT', marginLeft, currentY);
+  doc.text('NOGYAAN STUDIO // PRODUCTION', marginLeft, currentY);
   const projRight = `PROJECT: ${projectId.toUpperCase()}`;
   doc.text(projRight, pageWidth - marginRight - doc.getTextWidth(projRight), currentY);
   currentY += 8;
@@ -82,7 +82,7 @@ export function buildTreatmentPdfDoc(state: NogyaanState): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(22);
   doc.setTextColor(0, 0, 0);
-  doc.text("Director's Treatment & SOTA Blueprints", marginLeft, currentY);
+  doc.text("NoGyaan Director's Treatment", marginLeft, currentY);
   currentY += 16;
 
   doc.setFont('courier', 'normal');
@@ -344,7 +344,7 @@ export function buildTreatmentPdfDoc(state: NogyaanState): jsPDF {
       const shotStyle =
         lockedShot.style ||
         lockedShot.director_persona ||
-        (lockedShot.visual_intent ? 'SOTA Shot' : 'Auteur');
+        (lockedShot.visual_intent ? 'Video Shot' : 'Auteur');
       const shotIntent =
         lockedShot.visual_intent ||
         lockedShot.txt ||
@@ -416,7 +416,7 @@ export function buildTreatmentPdfDoc(state: NogyaanState): jsPDF {
       doc.setFont('courier', 'bold');
       doc.setFontSize(7.5);
       doc.setTextColor(90, 90, 90);
-      doc.text('AI VIDEO DIFFUSION PAYLOAD (SOTA COMPILATION):', marginLeft + 8, currentY);
+      doc.text('VIDEO PROMPT', marginLeft + 8, currentY);
       currentY += 8;
 
       // Background box: Pale gray fill, light gray border
@@ -452,7 +452,7 @@ export function buildTreatmentPdfDoc(state: NogyaanState): jsPDF {
     doc.setFont('courier', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(130, 130, 130);
-    doc.text('NOGYAAN STUDIO // DIRECTOR\'S BLUEPRINT · PRODUCTION CONFIDENTIAL', marginLeft, footerY);
+    doc.text('NOGYAAN STUDIO // DIRECTOR\'S TREATMENT · PRODUCTION CONFIDENTIAL', marginLeft, footerY);
 
     const pageStr = `PAGE ${p} OF ${totalPages}`;
     const pageStrWidth = doc.getTextWidth(pageStr);
@@ -480,7 +480,7 @@ export function generateTreatmentPdfBuffer(state: NogyaanState): Buffer {
  */
 export function downloadTreatmentPdf(
   state: NogyaanState,
-  filename: string = 'directors-treatment-blueprint.pdf'
+  filename: string = 'nogyaan-treatment.pdf'
 ): void {
   const doc = buildTreatmentPdfDoc(state);
   if (typeof window !== 'undefined' && typeof doc.save === 'function') {

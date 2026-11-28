@@ -217,7 +217,7 @@ Generate exactly 3 ScriptPitch options in raw minified JSON:
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'claude-3-5-sonnet-20241022',
+          model: process.env.NOGYAAN_ANTHROPIC_MODEL || 'claude-sonnet-4-6',
           max_tokens: 1024,
           temperature: 0.9,
           system: WRITER_SYSTEM_PROMPT,
