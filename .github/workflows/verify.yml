@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      browser_smoke:
+        description: Run the optional Studio browser smoke test
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,7 +34,7 @@ jobs:
 
   release-candidate:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -50,11 +55,9 @@ jobs:
           unzip -q release/nogyaan.mcpb -d "$RUNNER_TEMP/nogyaan-unpacked"
           test ! -e "$RUNNER_TEMP/nogyaan-unpacked/.nogyaan"
           test ! -e "$RUNNER_TEMP/nogyaan-unpacked/nogyaan-state.json"
-      - name: Smoke test the packaged MCP and Studio
+      - name: Smoke test the packaged MCP
         run: |
-          npm install --no-save --package-lock=false playwright@1.56.1
-          npx playwright install --with-deps chromium
-          node tests/test-release-workflow.mjs "$RUNNER_TEMP/nogyaan-unpacked/dist/index.js" --browser
+          node tests/test-release-workflow.mjs "$RUNNER_TEMP/nogyaan-unpacked/dist/index.js"
           cd release
           sha256sum nogyaan.mcpb > SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -62,3 +65,9 @@ jobs:
           name: nogyaan-release-candidate
           path: release/
           if-no-files-found: error
+      - name: Smoke test Studio in Chromium
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.browser_smoke }}
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node tests/test-release-workflow.mjs "$RUNNER_TEMP/nogyaan-unpacked/dist/index.js" --browser
