@@ -15,6 +15,60 @@
 [![nogyaan workflow](/assets/thumbnail.png)](https://youtu.be/bKOo3xw61Eg?si=90SjbKRy9rrvyRmH)
 ---
 
+## Install NoGyaan
+
+### Codex Desktop or CLI
+
+Paste this into a **local Codex chat**:
+
+> Install `nogyaan@2.1.2` from npm as a local MCP server named `nogyaan`. Use `nogyaan serve` as the server entry point. Verify that it appears in `codex mcp list` and tell me if I need to restart.
+
+### Claude Code
+
+Paste this into **Claude Code**:
+
+> Install `nogyaan@2.1.2` from npm as a user-scoped local MCP server named `nogyaan`. Use `nogyaan serve` as the server entry point. Verify that it appears in `claude mcp list` and tell me if I need to restart.
+
+Both methods need Node.js with npm. Approve the setup command if prompted. Open a fresh session, check `/mcp`, and ask **"Use NoGyaan to storyboard a 15-second product ad."**
+
+<details>
+<summary>Terminal commands</summary>
+
+**Windows PowerShell**
+
+```powershell
+# Codex
+codex mcp add nogyaan -- cmd.exe /d /c npx.cmd -y nogyaan@2.1.2 serve
+
+# Claude Code
+claude mcp add --transport stdio --scope user nogyaan -- cmd.exe /d /c npx.cmd -y nogyaan@2.1.2 serve
+```
+
+**macOS and Linux**
+
+```bash
+# Codex
+codex mcp add nogyaan -- npx -y nogyaan@2.1.2 serve
+
+# Claude Code
+claude mcp add --transport stdio --scope user nogyaan -- npx -y nogyaan@2.1.2 serve
+```
+
+</details>
+
+### Claude Desktop chat
+
+Download the `.mcpb` for v2.1.2 from [GitHub Releases](https://github.com/Gauhar-1/nogyaan/releases).
+In Claude Desktop, open **Settings > Extensions** (or **Settings > Desktop app > Manage**),
+then choose **Advanced settings > Install Extension** and select the bundle.
+Open a new chat and say **"Start a NoGyaan brief."**
+
+### Cursor
+
+Run `npx -y nogyaan@2.1.2 init` to configure Cursor. This installer also configures Claude Desktop if present.
+
+---
+
 ## See the Difference in 5 Seconds
 
 Ask normal Claude for a multi-scene ad, and it dumps chatty, multi-cut paragraphs that break video diffusion models and morph your actor's face in every shot:
@@ -48,40 +102,11 @@ On-Camera Lip-Sync: NONE | Post-Prod VO (Premiere): "Built from your feedback." 
 
 ---
 
-## ⚡ Install in 10 sec
-
-Choose the installation method that fits your workflow:
-
-### Option A: The Visual Installer (Recommended for non-coders)
-The easiest way to install `nogyaan` as a native Claude Extension:
-1. Go to the [Releases](https://github.com/Gauhar-1/nogyaan/releases) page and download `nogyaan-v2.1.1.mcpb`.
-2. Open your **Claude Desktop App**.
-3. Navigate to **Settings > Extensions** (or Settings > Desktop app > Manage).
-4. Click **Install Extension...** (under Advanced Settings), select your downloaded `.mcpb` file, and click Install.
-*(To use it, open a new chat in Claude and type: "Start a nogyaan brief.")*
-
-### Option B: Automatic CLI Setup (Claude Desktop, Claude Code & Cursor)
-```bash
-npx nogyaan init
-```
-
-### Option C: Manual MCP Config (`claude_desktop_config.json` / `.cursor/mcp.json`)
-```json
-{
-  "mcpServers": {
-    "nogyaan": {
-      "command": "npx",
-      "args": ["-y", "nogyaan"]
-    }
-  }
-}
-```
-
 ### 💻 CLI Command Reference
 
 | Command | Usage / Example | Description |
 |---|---|---|
-| `init` | `npx nogyaan init` | Automatically injects `nogyaan` into Claude Desktop (Standard & MSIX), Cursor Global, and Claude Code. |
+| `init` | `npx nogyaan init` | Automatically injects `nogyaan` into Claude Desktop (Standard & MSIX), and Cursor Global. Add `--project` to configure Claude Code for the current project. |
 | `init --project` | `npx nogyaan init --project` | Injects into project-local `.cursor/mcp.json` and `.mcp.json`, and installs `.cursor/rules/nogyaan.mdc`. |
 | `init --local` | `node dist/cli.js init --local`<br>`npx nogyaan init --local` | Injects the local repository build into client configs for testing before npm publication. |
 | `doctor` | `node dist/cli.js doctor`<br>`npx nogyaan doctor` | Verifies Node.js runtime, build files, port 4321 availability, and audits JSON health across all client configs. |
@@ -90,21 +115,6 @@ npx nogyaan init
 | `uninstall` | `npx nogyaan uninstall` | Safely removes `nogyaan` (and legacy entries) from all detected client configs without touching other servers. |
 
 ---
-
-### Use with Codex
-
-Register the same NoGyaan stdio server in Codex rather than importing the Claude Desktop bundle.
-From a terminal with Node.js installed, build the checked-out NoGyaan release with
-`npm ci` and `npm run build`, then register the compiled entry point:
-
-```powershell
-codex mcp add nogyaan --env "NOGYAAN_WORKSPACE=C:/path/to/your/workspace" -- node "C:/path/to/Nogyaan/dist/index.js"
-```
-
-Set the workspace to a writable folder. Restart Codex as needed and ask it to
-use NoGyaan to direct a video ad. Open the session link provided by NoGyaan.
-If the default Studio port is occupied, the session link uses an available port.
-Use separate workspace folders for simultaneous projects edited in separate clients.
 
 ### Build the Claude Desktop release bundle
 
