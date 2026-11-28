@@ -91,35 +91,6 @@ npx nogyaan init
 
 ---
 
-### Use with Codex
-
-Register the same NoGyaan stdio server in Codex rather than importing the Claude Desktop bundle.
-From a terminal with Node.js installed, build the checked-out NoGyaan release with
-`npm ci` and `npm run build`, then register the compiled entry point:
-
-```powershell
-codex mcp add nogyaan --env "NOGYAAN_WORKSPACE=C:/path/to/your/workspace" -- node "C:/path/to/Nogyaan/dist/index.js"
-```
-
-Set the workspace to a writable folder. Restart Codex as needed and ask it to
-use NoGyaan to direct a video ad. Open the session link provided by NoGyaan.
-If the default Studio port is occupied, the session link uses an available port.
-Use separate workspace folders for simultaneous projects edited in separate clients.
-
-### Build the Claude Desktop release bundle
-
-Use a fresh checkout for packaging. Install the dependencies with `npm ci`,
-build with `npm run build`, then remove development dependencies with
-`npm prune --omit=dev`. With the MCPB CLI available, run
-`mcpb pack . nogyaan-release.mcpb`. The bundle ignore file excludes local
-sessions, client settings, and older bundles.
-
-Before publishing, install the resulting file in Claude Desktop and verify that
-it opens both a newly created project and an existing session. In Codex, register
-the stdio server separately and repeat the workflow. With both clients running,
-use the session link each client returns.
-
-
 ## How `nogyaan` Works (4 Keystrokes, Zero Prompt Engineering)
 
 1. **Pick a Story Cartridge (`/` in Claude's input box):**
